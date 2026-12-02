@@ -462,9 +462,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Kept alive between openings — closing the window only orders it out.
     private var shortcutsWindow: ShortcutsWindow?
     private var settingsWindow: SettingsWindow?
-    private var hotKeyRef: EventHotKeyRef?
-    private var passThroughHotKeyRef: EventHotKeyRef?
-    private var fadeHotKeyRef: EventHotKeyRef?
+    private let hotKeys = HotKeys()
     private var passThroughWasOn = false
     private var isDrawing = false
 
@@ -472,7 +470,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpStatusItem()
-        registerHotKey()
+        hotKeys.onPress = { [weak self] action in
+            switch action {
+            case .draw: self?.toggleDrawing()
+            // Click-through hands every click to the app underneath, including
+            // the ones that would turn it off again, so it needs a way out that
+            // works when ScreenBox isn't the active app.
+            case .clickThrough: self?.togglePassThrough()
+            // Fade is a plain preference rather than a mode, so it's worth
+            // toggling without entering draw mode first.
+            case .fade: self?.toggleFade()
+            }
+        }
+        hotKeys.registerAll()
 
         prefs.observe { [weak self] in
             self?.syncMenuState()
@@ -481,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self?.applyPassThrough()
             self?.syncToolbarVisibility()
             self?.settingsWindow?.sync()
+            self?.shortcutsWindow?.reload()
         }
 
         // Debug affordance: `ScreenBox --shortcuts` opens the reference window.
@@ -513,8 +524,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let menu = NSMenu()
 
-        let draw = NSMenuItem(title: "Draw  (⌃⌥⌘B)", action: #selector(toggleDrawing), keyEquivalent: "")
+        let draw = NSMenuItem(title: "Draw", action: #selector(toggleDrawing), keyEquivalent: "")
         draw.target = self
+        draw.identifier = .init("draw")
         menu.addItem(draw)
         menu.addItem(.separator())
 
@@ -542,7 +554,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item("\(Int(radius)) pt", #selector(pickSpotlightRadius), tag: index)
         }))
 
-        let passThrough = NSMenuItem(title: "Click Through  (⌃⌥⌘X)", action: #selector(togglePassThrough), keyEquivalent: "")
+        let passThrough = NSMenuItem(title: "Click Through", action: #selector(togglePassThrough), keyEquivalent: "")
         passThrough.target = self
         passThrough.identifier = .init("passThrough")
         menu.addItem(passThrough)
@@ -552,7 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         cursor.identifier = .init("cursor")
         menu.addItem(cursor)
 
-        let fade = NSMenuItem(title: "Marks Fade Out  (⌃⌥⌘F)", action: #selector(toggleFade), keyEquivalent: "")
+        let fade = NSMenuItem(title: "Marks Fade Out", action: #selector(toggleFade), keyEquivalent: "")
         fade.target = self
         fade.identifier = .init("fade")
         menu.addItem(fade)
@@ -630,6 +642,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.items.first { $0.identifier?.rawValue == "toolbar" }?.state = prefs.showToolbar ? .on : .off
         menu.items.first { $0.identifier?.rawValue == "cursor" }?.state = prefs.keepNormalCursor ? .on : .off
         menu.items.first { $0.identifier?.rawValue == "passThrough" }?.state = prefs.passThrough ? .on : .off
+
+        // Titles carry the current global shortcut, which can be rebound.
+        for (id, title, action) in [("draw", "Draw", GlobalAction.draw),
+                                    ("passThrough", "Click Through", .clickThrough),
+                                    ("fade", "Marks Fade Out", .fade)] {
+            menu.items.first { $0.identifier?.rawValue == id }?.title = "\(title)  (\(prefs.combo(for: action).label))"
+        }
     }
 
     /// Click-through is only meaningful while drawing — grey it out otherwise,
@@ -708,7 +727,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             window = existing
             window.sync()
         } else {
-            window = SettingsWindow()
+            window = SettingsWindow(hotKeys: hotKeys)
             window.center()
             settingsWindow = window
         }
@@ -740,66 +759,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // accessory app isn't active just because its menu was clicked.
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
-    }
-
-    // MARK: Global hotkey (Carbon — no Accessibility permission needed)
-
-    private func registerHotKey() {
-        var eventType = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
-
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, userData -> OSStatus in
-            guard let userData else { return noErr }
-            let delegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
-
-            // Which hotkey fired — they all land in this one handler. On a
-            // read failure `pressed` stays zeroed, which matches no hotkey; do
-            // nothing rather than let it fall through to draw mode.
-            var pressed = EventHotKeyID()
-            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
-                                           EventParamType(typeEventHotKeyID), nil,
-                                           MemoryLayout<EventHotKeyID>.size, nil, &pressed)
-            guard status == noErr else { return noErr }
-
-            DispatchQueue.main.async {
-                switch pressed.id {
-                case 1: delegate.toggleDrawing()
-                case 2: delegate.togglePassThrough()
-                case 3: delegate.toggleFade()
-                default: break
-                }
-            }
-            return noErr
-        }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), nil)
-
-        let signature = OSType(0x5342_4F58) // 'SBOX'
-        let modifiers = UInt32(controlKey | optionKey | cmdKey)
-
-        // Registration can fail — most often because the combination is
-        // already spoken for. Nothing here can recover from that, but a silent
-        // no-op key looks like a bug in ScreenBox, so at least say so.
-        func register(_ keyCode: Int, id: UInt32, into ref: inout EventHotKeyRef?) {
-            let status = RegisterEventHotKey(UInt32(keyCode), modifiers,
-                                             EventHotKeyID(signature: signature, id: id),
-                                             GetApplicationEventTarget(), 0, &ref)
-            if status != noErr {
-                NSLog("ScreenBox: could not register global hotkey \(id) (OSStatus \(status))")
-            }
-        }
-
-        register(kVK_ANSI_B, id: 1, into: &hotKeyRef)
-
-        // Pass-through hands every click to the app underneath, including the
-        // ones that would turn it off again — so it needs a way out that works
-        // when ScreenBox isn't the active app.
-        register(kVK_ANSI_X, id: 2, into: &passThroughHotKeyRef)
-
-        // Fade is a plain preference rather than a mode, so unlike the other
-        // two it's worth toggling without entering draw mode first — set it up
-        // before a demo, from whatever app you happen to be in.
-        register(kVK_ANSI_F, id: 3, into: &fadeHotKeyRef)
     }
 
     // MARK: Drawing mode

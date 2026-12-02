@@ -6,12 +6,15 @@ import Cocoa
 /// it, and the README table should match. Adding a shortcut means adding a row
 /// here as well as handling the key in `OverlayView.keyDown`.
 enum Shortcuts {
-    /// (keys, what they do). An empty `keys` marks a section heading.
-    static let rows: [(keys: String, action: String)] = [
+    /// (keys, what they do). An empty `keys` marks a section heading. The
+    /// global ones read the current bindings, since they can be changed.
+    static var rows: [(keys: String, action: String)] {
+        let prefs = Prefs.shared
+        return [
         ("", "Anywhere"),
-        ("⌃⌥⌘B", "Start or stop draw mode"),
-        ("⌃⌥⌘X", "Click through — hand clicks to the app underneath"),
-        ("⌃⌥⌘F", "Fade marks out automatically, on or off"),
+        (prefs.combo(for: .draw).label, "Start or stop draw mode"),
+        (prefs.combo(for: .clickThrough).label, "Click through — hand clicks to the app underneath"),
+        (prefs.combo(for: .fade).label, "Fade marks out automatically, on or off"),
 
         ("", "While drawing"),
         ("P A R O T H", "Freehand, arrow, rectangle, ellipse, text, highlighter"),
@@ -26,14 +29,15 @@ enum Shortcuts {
         ("⌘Z", "Undo the last mark"),
         ("C", "Clear every mark, stay in draw mode"),
         ("esc", "Clear and leave draw mode"),
-    ]
+        ]
+    }
 }
 
 /// A plain reference window listing `Shortcuts.rows`.
 ///
-/// Deliberately not a preferences window: nothing here is editable, so it needs
-/// no tabs, no toolbar, and no settings framework — it's the About panel's
-/// sibling, opened from the menu and closed when you're done.
+/// Deliberately not a preferences window: nothing here is editable (the global
+/// shortcuts are rebound in Settings), so it's the About panel's sibling,
+/// opened from the menu and closed when you're done.
 final class ShortcutsWindow: NSWindow {
     init() {
         super.init(
@@ -45,7 +49,11 @@ final class ShortcutsWindow: NSWindow {
 
         title = "Keyboard Shortcuts"
         isReleasedWhenClosed = false // the app delegate keeps and reuses one
+        reload()
+    }
 
+    /// Rebuilds the table, for when a global shortcut is rebound.
+    func reload() {
         let grid = NSGridView(numberOfColumns: 2, rows: 0)
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.columnSpacing = 18

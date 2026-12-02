@@ -64,21 +64,21 @@ the menu today plus the new options below. The menu keeps the quick toggles.
 Let people rebind the three global hotkeys (draw ⌃⌥⌘B, click through ⌃⌥⌘X,
 fade ⌃⌥⌘F) in the Settings window's Shortcuts tab.
 
-- [ ] Recorder control that captures a key + modifiers, converting
+- [x] Recorder control that captures a key + modifiers, converting
       `NSEvent.ModifierFlags` to Carbon masks explicitly
-- [ ] Store key code + Carbon modifier mask per action in `Prefs.swift`
-- [ ] Split `registerHotKey()`: `InstallEventHandler` once at launch, and a
+- [x] Store key code + Carbon modifier mask per action in `Prefs.swift`
+- [x] Split `registerHotKey()`: `InstallEventHandler` once at launch, and a
       separate function for the `RegisterEventHotKey` calls, so rebinding
       doesn't stack handlers
-- [ ] Rebind transactionally: reject a combo another action already uses,
+- [x] Rebind transactionally: reject a combo another action already uses,
       register the new one before unregistering the old, keep the old
       binding and report the clash if registration fails, save only on
       success
-- [ ] Menu titles and the Keyboard Shortcuts window build their labels from
+- [x] Menu titles and the Keyboard Shortcuts window build their labels from
       the current bindings (`Shortcuts.rows` is static today, and the window
       builds its labels once, so it needs a refresh). The README keeps
       documenting the defaults.
-- [ ] Stays Carbon, so still no Accessibility permission
+- [x] Stays Carbon, so still no Accessibility permission
 
 ## 6. Auto-update with Sparkle
 Signed, notarized releases make this straightforward. Sparkle owns updates
