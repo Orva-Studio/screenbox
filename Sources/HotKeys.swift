@@ -121,6 +121,10 @@ final class HotKeys {
 
     private let prefs = Prefs.shared
     private var refs: [GlobalAction: EventHotKeyRef] = [:]
+    /// Actions bound in Settings this session, which hold their keys exclusively.
+    /// Kept across suspend/resume so recording doesn't quietly turn that off.
+    private var exclusive: Set<GlobalAction> = []
+    private(set) var isSuspended = false
     private static let signature = OSType(0x5342_4F58) // 'SBOX'
 
     /// Installs the one event handler every shortcut lands in. Done once at
@@ -151,7 +155,7 @@ final class HotKeys {
     /// use keeps working as it always has.
     func registerAll() {
         for action in GlobalAction.allCases where refs[action] == nil {
-            if let ref = register(prefs.combo(for: action), as: action, exclusive: false) {
+            if let ref = register(prefs.combo(for: action), as: action, exclusive: exclusive.contains(action)) {
                 refs[action] = ref
             } else {
                 NSLog("ScreenBox: could not register the \(action) shortcut \(prefs.combo(for: action).label)")
@@ -163,6 +167,18 @@ final class HotKeys {
     /// it does nothing.
     func isRegistered(_ action: GlobalAction) -> Bool {
         refs[action] != nil
+    }
+
+    /// Releases every shortcut while one is being recorded, so its keys reach
+    /// the recorder instead of firing.
+    func suspend() {
+        unregisterAll()
+        isSuspended = true
+    }
+
+    func resume() {
+        isSuspended = false
+        registerAll()
     }
 
     /// Lets every combo through to the app while a shortcut is being recorded,
@@ -184,6 +200,7 @@ final class HotKeys {
         guard let ref = register(combo, as: action, exclusive: true) else { return .unavailable }
         if let old = refs[action] { UnregisterEventHotKey(old) }
         refs[action] = ref
+        exclusive.insert(action)
         prefs.setCombo(combo, for: action)
         return nil
     }

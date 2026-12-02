@@ -107,31 +107,38 @@ final class SettingsWindow: NSWindow {
         let message = NSTextField(wrappingLabelWithString: "")
         message.textColor = .systemRed
         message.preferredMaxLayoutWidth = 300
+        // The last recording or Reset error wins; otherwise warn about a saved
+        // shortcut that isn't registered (taken by another app at launch), or
+        // it just looks like a key that does nothing.
+        var error: String?
+        let refresh = { [prefs, hotKeys] in
+            let broken = hotKeys.isSuspended ? nil
+                : GlobalAction.allCases.first { !hotKeys.isRegistered($0) }
+            message.stringValue = error ?? broken.map {
+                "\(prefs.combo(for: $0).label) for “\($0.title)” isn't working: another app is using it. Pick different keys."
+            } ?? ""
+        }
 
         var rows: [(String, NSView)] = GlobalAction.allCases.map { action in
             let recorder = ShortcutRecorder()
-            recorder.onBegin = { [hotKeys] in hotKeys.unregisterAll() }
-            recorder.onEnd = { [hotKeys] in hotKeys.registerAll() }
-            recorder.onError = { message.stringValue = $0 ?? "" }
+            recorder.onBegin = { [hotKeys] in hotKeys.suspend(); refresh() }
+            recorder.onEnd = { [hotKeys] in hotKeys.resume(); refresh() }
+            recorder.onError = { error = $0; refresh() }
             recorder.onRecord = { [hotKeys] in hotKeys.rebind(action, to: $0)?.message }
 
             let reset = NSButton(title: "Reset", target: nil, action: nil)
             reset.bezelStyle = .rounded
             let handler = ActionHandler { [hotKeys] in
-                message.stringValue = hotKeys.rebind(action, to: action.defaultCombo)?.message ?? ""
+                error = hotKeys.rebind(action, to: action.defaultCombo)?.message
+                refresh()
             }
             reset.target = handler
             reset.action = #selector(ActionHandler.fire)
             handlers.append(handler)
 
-            syncs.append { [prefs, hotKeys] in
+            syncs.append { [prefs] in
                 recorder.combo = prefs.combo(for: action)
                 reset.isHidden = prefs.combo(for: action) == action.defaultCombo
-                // Say so when a saved shortcut didn't register at launch, or it
-                // just looks like a key that does nothing.
-                if !hotKeys.isRegistered(action), message.stringValue.isEmpty {
-                    message.stringValue = "\(prefs.combo(for: action).label) for “\(action.title)” isn't working: another app is using it. Pick different keys."
-                }
             }
 
             let row = NSStackView(views: [recorder, reset])
@@ -146,6 +153,7 @@ final class SettingsWindow: NSWindow {
         note.preferredMaxLayoutWidth = 300
         rows.append(("", note))
         rows.append(("", message))
+        syncs.append(refresh)
         return form(rows, fullWidthBlanks: false)
     }
 
