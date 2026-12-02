@@ -1,4 +1,5 @@
 import Cocoa
+import Carbon.HIToolbox
 
 /// The Settings window (⌘, from the menu): everything in the menu bar menu,
 /// with sliders that show the exact value where the menu offers presets, and
@@ -9,9 +10,11 @@ import Cocoa
 /// action, so syncing never writes back.
 final class SettingsWindow: NSWindow {
     private let prefs = Prefs.shared
+    private let hotKeys: HotKeys
     private var syncs: [() -> Void] = []
 
-    init() {
+    init(hotKeys: HotKeys) {
+        self.hotKeys = hotKeys
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
             styleMask: [.titled, .closable],
@@ -25,9 +28,18 @@ final class SettingsWindow: NSWindow {
         tabs.tabStyle = .toolbar
         tabs.addTabViewItem(tab("General", symbol: "gearshape", view: generalTab()))
         tabs.addTabViewItem(tab("Drawing", symbol: "pencil.tip", view: drawingTab()))
+        tabs.addTabViewItem(tab("Shortcuts", symbol: "command", view: shortcutsTab()))
         contentViewController = tabs
 
         sync()
+    }
+
+    /// Ends any shortcut recording when the window stops being key (closed, or
+    /// another app brought forward), since the global shortcuts are switched
+    /// off while one records.
+    override func resignKey() {
+        makeFirstResponder(nil)
+        super.resignKey()
     }
 
     /// Brings every control in line with `Prefs`, for changes made elsewhere
@@ -91,11 +103,56 @@ final class SettingsWindow: NSWindow {
         ])
     }
 
+    private func shortcutsTab() -> NSView {
+        let message = NSTextField(wrappingLabelWithString: "")
+        message.textColor = .systemRed
+        message.preferredMaxLayoutWidth = 300
+
+        var rows: [(String, NSView)] = GlobalAction.allCases.map { action in
+            let recorder = ShortcutRecorder()
+            recorder.onBegin = { [hotKeys] in hotKeys.unregisterAll() }
+            recorder.onEnd = { [hotKeys] in hotKeys.registerAll() }
+            recorder.onError = { message.stringValue = $0 ?? "" }
+            recorder.onRecord = { [hotKeys] in hotKeys.rebind(action, to: $0)?.message }
+
+            let reset = NSButton(title: "Reset", target: nil, action: nil)
+            reset.bezelStyle = .rounded
+            let handler = ActionHandler { [hotKeys] in
+                message.stringValue = hotKeys.rebind(action, to: action.defaultCombo)?.message ?? ""
+            }
+            reset.target = handler
+            reset.action = #selector(ActionHandler.fire)
+            handlers.append(handler)
+
+            syncs.append { [prefs] in
+                recorder.combo = prefs.combo(for: action)
+                reset.isHidden = prefs.combo(for: action) == action.defaultCombo
+            }
+
+            let row = NSStackView(views: [recorder, reset])
+            row.spacing = 8
+            return ("\(action.title):", row)
+        }
+
+        let note = NSTextField(wrappingLabelWithString:
+            "These work from any app. Click one and press the keys you want; Esc cancels.")
+        note.textColor = .secondaryLabelColor
+        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        note.preferredMaxLayoutWidth = 300
+        rows.append(("", note))
+        rows.append(("", message))
+        return form(rows, fullWidthBlanks: false)
+    }
+
     // MARK: Controls
 
-    private func form(_ rows: [(String, NSView)]) -> NSView {
+    /// A row with an empty label spans both columns when `fullWidthBlanks`;
+    /// otherwise it sits under the controls.
+    private func form(_ rows: [(String, NSView)], fullWidthBlanks: Bool = true) -> NSView {
         let grid = NSGridView(views: rows.map {
-            $0.0.isEmpty ? [$0.1, NSGridCell.emptyContentView] : [NSTextField(labelWithString: $0.0), $0.1]
+            !$0.0.isEmpty ? [NSTextField(labelWithString: $0.0), $0.1]
+                : fullWidthBlanks ? [$0.1, NSGridCell.emptyContentView]
+                : [NSGridCell.emptyContentView, $0.1]
         })
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.rowSpacing = 12
@@ -103,7 +160,7 @@ final class SettingsWindow: NSWindow {
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         // A row with no label (the drawing preview) spans the whole width.
-        for (index, row) in rows.enumerated() where row.0.isEmpty {
+        for (index, row) in rows.enumerated() where row.0.isEmpty && fullWidthBlanks {
             let gridRow = grid.row(at: index)
             gridRow.mergeCells(in: NSRange(location: 0, length: 2))
             gridRow.cell(at: 0).xPlacement = .center
@@ -281,5 +338,96 @@ private final class DrawingPreview: NSView {
         NSGradient(colors: [.clear, dim])?
             .draw(fromCenter: centre, radius: inner, toCenter: centre, radius: outer, options: [])
         NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
+/// A button that, once clicked, records the next key combination pressed.
+/// Esc, or clicking elsewhere, cancels.
+private final class ShortcutRecorder: NSButton {
+    /// Called with a recorded combo; returns an error to show, or nil if it took.
+    var onRecord: ((KeyCombo) -> String?)?
+    var onBegin: (() -> Void)?
+    var onEnd: (() -> Void)?
+    var onError: ((String?) -> Void)?
+
+    var combo: KeyCombo? {
+        didSet { if !isRecording { title = combo?.label ?? "" } }
+    }
+
+    private var isRecording = false {
+        didSet { highlight(isRecording) }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        bezelStyle = .rounded
+        font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        target = self
+        action = #selector(startRecording)
+        widthAnchor.constraint(equalToConstant: 150).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    @objc private func startRecording() {
+        guard !isRecording else { return }
+        isRecording = true
+        title = "Type shortcut…"
+        onError?(nil)
+        onBegin?()
+        window?.makeFirstResponder(self)
+    }
+
+    private func stopRecording() {
+        guard isRecording else { return }
+        isRecording = false
+        title = combo?.label ?? ""
+        onEnd?()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        stopRecording()
+        return super.resignFirstResponder()
+    }
+
+    /// ⌘ combos arrive here rather than in `keyDown`.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard isRecording else { return super.performKeyEquivalent(with: event) }
+        record(event)
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isRecording else { return super.keyDown(with: event) }
+        record(event)
+    }
+
+    /// Shows the modifiers as they're held, so it's clear the field is listening.
+    override func flagsChanged(with event: NSEvent) {
+        guard isRecording else { return super.flagsChanged(with: event) }
+        let held = KeyCombo(keyCode: 0, modifiers: KeyCombo.carbonModifiers(event.modifierFlags), key: "")
+        title = held.label.isEmpty ? "Type shortcut…" : held.label + "…"
+    }
+
+    private func record(_ event: NSEvent) {
+        if Int(event.keyCode) == kVK_Escape, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+            window?.makeFirstResponder(nil)
+            return
+        }
+        guard let recorded = KeyCombo(event: event) else {
+            NSSound.beep()
+            onError?("Use at least one of ⌘, ⌥ or ⌃, so typing doesn't set it off.")
+            return
+        }
+        // Stop first, so the other shortcuts are registered again before the
+        // rebind checks this one against them.
+        isRecording = false
+        onEnd?()
+        let error = onRecord?(recorded)
+        title = combo?.label ?? ""
+        onError?(error)
+        window?.makeFirstResponder(nil)
     }
 }

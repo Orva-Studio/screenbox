@@ -167,6 +167,28 @@ final class Prefs {
         set { write(Key.fadeDuration, max(newValue, 0.05)) }
     }
 
+    // MARK: Global shortcuts
+
+    /// The combo bound to a global action, or its default. Rebind through
+    /// `HotKeys.rebind`, which only saves a combo Carbon accepted.
+    func combo(for action: GlobalAction) -> KeyCombo {
+        guard let data = defaults.data(forKey: comboKey(action)),
+              let combo = try? JSONDecoder().decode(KeyCombo.self, from: data)
+        else { return action.defaultCombo }
+        return combo
+    }
+
+    func setCombo(_ combo: KeyCombo, for action: GlobalAction) {
+        if combo == action.defaultCombo {
+            defaults.removeObject(forKey: comboKey(action))
+        } else if let data = try? JSONEncoder().encode(combo) {
+            defaults.set(data, forKey: comboKey(action))
+        }
+        notify()
+    }
+
+    private func comboKey(_ action: GlobalAction) -> String { "hotKey.\(action.rawValue)" }
+
     // MARK: Presets offered in the menu
 
     static let lineWidthChoices: [CGFloat] = [2, 3, 4, 6, 8, 12]

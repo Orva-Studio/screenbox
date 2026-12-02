@@ -155,7 +155,8 @@ the version and links back here.
 ## Preferences
 
 Colour, thickness, corner radius, fade speed, and fade on/off all live in the
-menu bar and are **saved automatically** — change them however you like and
+menu bar and in **Settings…** (⌘,), which previews sizes as you drag, and are
+**saved automatically** — change them however you like and
 they'll be the same next launch. Keyboard changes made mid-draw persist too.
 
 Defaults: yellow, 4pt, square corners, fast fade.
@@ -218,7 +219,8 @@ builds are.
   `X` to click through, or `esc` to leave.
 - Boxes are stroked with a dark halo so they stay readable on light and dark
   backgrounds.
-- Uses a Carbon hotkey, so no Accessibility permission is required.
+- Uses Carbon hotkeys, so no Accessibility permission is required. The three
+  global shortcuts can be changed in **Settings → Shortcuts**.
 - Draws over normal windows but not over fullscreen apps.
 
 ## Licence
