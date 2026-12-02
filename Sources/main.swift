@@ -463,6 +463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var shortcutsWindow: ShortcutsWindow?
     private var settingsWindow: SettingsWindow?
     private let hotKeys = HotKeys()
+    private let updater = Updater()
     private var passThroughWasOn = false
     private var isDrawing = false
 
@@ -483,6 +484,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         hotKeys.registerAll()
+
+        updater.isBusy = { [weak self] in self?.isDrawing ?? false }
+        updater.onUpdateWaitingChanged = { [weak self] in
+            guard let self else { return }
+            self.setIcon(drawing: self.isDrawing)
+            self.syncMenuState()
+        }
 
         prefs.observe { [weak self] in
             self?.syncMenuState()
@@ -590,6 +598,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         about.target = self
         about.identifier = .init("about")
         menu.addItem(about)
+
+        let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        update.target = self
+        update.identifier = .init("update")
+        menu.addItem(update)
         menu.addItem(withTitle: "Quit ScreenBox", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         statusItem.menu = menu
@@ -649,6 +662,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                     ("fade", "Marks Fade Out", .fade)] {
             menu.items.first { $0.identifier?.rawValue == id }?.title = "\(title)  (\(prefs.combo(for: action).label))"
         }
+
+        menu.items.first { $0.identifier?.rawValue == "update" }?.title =
+            updater.isUpdateWaiting ? "Update Available…" : "Check for Updates…"
     }
 
     /// Click-through is only meaningful while drawing — grey it out otherwise,
@@ -662,6 +678,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // click-through the only way back would be the global hotkey.
         case "about", "shortcuts", "settings":
             return !isDrawing
+        case "update":
+            return !isDrawing && updater.canCheckForUpdates
         default:
             return true
         }
@@ -727,7 +745,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             window = existing
             window.sync()
         } else {
-            window = SettingsWindow(hotKeys: hotKeys)
+            window = SettingsWindow(hotKeys: hotKeys, updater: updater)
             window.center()
             settingsWindow = window
         }
@@ -735,13 +753,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.makeKeyAndOrderFront(nil)
     }
 
+    @objc private func checkForUpdates() {
+        updater.checkForUpdates()
+    }
+
     /// The standard AppKit About panel: icon, name, version and build from
-    /// Info.plist, copyright, plus the repo link below.
+    /// Info.plist, copyright, plus the website link below.
     ///
     /// A menu bar app has nowhere else to put attribution — there's no main
     /// window and no app menu — so this is it.
     @objc private func showAbout() {
-        let link = "https://github.com/Orva-Studio/screenbox"
+        let link = "https://getscreenbox.com"
         var attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         ]
@@ -878,10 +900,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Pass-through gets its own icon: with clicks going straight through,
         // the menu bar is the only clue that draw mode is still on at all.
         let passing = drawing && prefs.passThrough
-        let image = AppDelegate.menuBarIcon(drawing: drawing, passThrough: passing)
+        let badged = updater.isUpdateWaiting
+        let image = AppDelegate.menuBarIcon(drawing: drawing, passThrough: passing, badged: badged)
         image.isTemplate = true // let AppKit tint it for light/dark and highlight
-        image.accessibilityDescription = passing ? "ScreenBox — clicks passing through"
-            : drawing ? "ScreenBox — drawing" : "ScreenBox"
+        image.accessibilityDescription = (passing ? "ScreenBox — clicks passing through"
+            : drawing ? "ScreenBox — drawing" : "ScreenBox") + (badged ? ", update available" : "")
         statusItem.button?.image = image
     }
 
@@ -889,7 +912,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     ///
     /// Drawn rather than shipped as an asset: an 18pt glyph downscaled from
     /// artwork loses the gap between pen and box, which is the whole read.
-    private static func menuBarIcon(drawing: Bool, passThrough: Bool) -> NSImage {
+    private static func menuBarIcon(drawing: Bool, passThrough: Bool, badged: Bool) -> NSImage {
         NSImage(size: NSSize(width: 18, height: 16), flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return true }
 
@@ -938,6 +961,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ctx.setBlendMode(.normal)
             ctx.addPath(pen)
             ctx.fillPath()
+
+            // An update waiting: a dot in the free corner beside the box.
+            if badged {
+                ctx.fillEllipse(in: CGRect(x: 14.0, y: 0.6, width: 3.8, height: 3.8))
+            }
             return true
         }
     }

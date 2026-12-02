@@ -30,15 +30,34 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # and regenerating it on every build would only ever produce the same file.
 cp design/ScreenBox.icns "$APP/Contents/Resources/ScreenBox.icns"
 
+# Sparkle, for updates: a pinned release, checked against its published
+# checksum, cached under build/ so only the first build fetches it.
+SPARKLE_VERSION=2.10.1
+SPARKLE_SHA256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+SPARKLE="build/Sparkle-$SPARKLE_VERSION"
+if [ ! -d "$SPARKLE/Sparkle.framework" ]; then
+  TMP=$(mktemp -d)
+  trap 'rm -rf "$TMP"' EXIT
+  curl -fsSL -o "$TMP/sparkle.tar.xz" \
+    "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
+  echo "$SPARKLE_SHA256  $TMP/sparkle.tar.xz" | shasum -a 256 -c --quiet -
+  mkdir "$TMP/x"
+  tar -xJf "$TMP/sparkle.tar.xz" -C "$TMP/x"
+  rm -rf "$SPARKLE"
+  mv "$TMP/x" "$SPARKLE"
+fi
+
 # Universal binary. CI runs on Apple Silicon, so building for the host alone
 # would ship releases that Intel Macs refuse to launch ("bad CPU type").
-SOURCES=(Sources/Prefs.swift Sources/HotKeys.swift Sources/Tool.swift Sources/Shortcuts.swift Sources/Toolbar.swift Sources/Settings.swift Sources/main.swift)
+SOURCES=(Sources/Prefs.swift Sources/HotKeys.swift Sources/Tool.swift Sources/Shortcuts.swift Sources/Toolbar.swift Sources/Settings.swift Sources/Updater.swift Sources/main.swift)
 SLICES=()
 for ARCH in arm64 x86_64; do
   SLICE="build/$ARCH-ScreenBox"
   swiftc -O \
     -target "$ARCH-apple-macos13.0" \
     -framework Cocoa -framework Carbon \
+    -F "$SPARKLE" -framework Sparkle \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     -o "$SLICE" \
     "${SOURCES[@]}"
   SLICES+=("$SLICE")
@@ -46,6 +65,12 @@ done
 
 lipo -create -output "$APP/Contents/MacOS/ScreenBox" "${SLICES[@]}"
 rm -f "${SLICES[@]}"
+
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$SPARKLE/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+# The XPC services are only for sandboxed apps, and ScreenBox isn't one.
+rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" \
+       "$APP/Contents/Frameworks/Sparkle.framework/XPCServices"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -74,6 +99,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<string>MIT licence. Copyright © 2026 Orva Studio Limited.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/Orva-Studio/screenbox/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>3WeWe5y6+gRwwPUhqCNK8SPM63moXcgOGbWLIfj2RYk=</string>
 </dict>
 </plist>
 PLIST
@@ -81,10 +110,19 @@ PLIST
 # With SIGN_IDENTITY (CI sets it from the Developer ID secrets), signed for
 # notarizing: the hardened runtime and a secure timestamp, both of which Apple
 # requires. Without it, ad hoc, as local builds always were.
+#
+# Inside out and without --deep, as Sparkle's docs ask: the framework has to
+# be re-signed either way, since dropping its XPC services broke its seal.
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+  SIGN=(codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY")
 else
-  codesign --force --sign - "$APP"
+  SIGN=(codesign --force --sign -)
 fi
+FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
+"${SIGN[@]}" "$FRAMEWORK/Versions/B/Autoupdate"
+"${SIGN[@]}" "$FRAMEWORK/Versions/B/Updater.app"
+"${SIGN[@]}" "$FRAMEWORK"
+"${SIGN[@]}" "$APP"
+codesign --verify --deep --strict "$APP"
 
 echo "Built $APP ($VERSION, build $BUILD)"

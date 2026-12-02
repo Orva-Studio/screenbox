@@ -86,41 +86,41 @@ for every install: the cask gets `auto_updates true`, so `brew upgrade`
 skips ScreenBox unless run with `--greedy`, as it does for other
 self-updating casks.
 
-- [ ] Fetch a pinned Sparkle 2 release in `build.sh` (verify its checksum;
+- [x] Fetch a pinned Sparkle 2 release in `build.sh` (verify its checksum;
       the repo otherwise has no dependencies) and link it with swiftc:
       `-F <dir> -framework Sparkle -Xlinker -rpath -Xlinker
       @executable_path/../Frameworks`. Keep the universal build and the
       ad-hoc local-build path working.
-- [ ] Copy `Sparkle.framework` into `Contents/Frameworks` and sign inside
+- [x] Copy `Sparkle.framework` into `Contents/Frameworks` and sign inside
       out with the Developer ID, hardened runtime and `--timestamp`,
       following the pinned version's signing docs: the XPC services
       (`Downloader.xpc` with `--preserve-metadata=entitlements`, or drop the
       XPC services, which an unsandboxed app doesn't need), `Autoupdate`,
       `Updater.app`, then the framework, then the app (no `--deep`)
-- [ ] Generate the EdDSA key once, back it up, store the private key as a
+- [x] Generate the EdDSA key once, back it up, store the private key as a
       GitHub secret and feed it to the tools through their file/stdin
       option (the default is the login Keychain, which CI can't reach).
       Never print it or regenerate it. `SUPublicEDKey` and `SUFeedURL` go
       in the Info.plist that `build.sh` writes.
-- [ ] Release workflow builds `appcast.xml` with `generate_appcast` (or
+- [x] Release workflow builds `appcast.xml` with `generate_appcast` (or
       `sign_update` plus a template) from the final zip holding the stapled
       app: `sparkle:version` is the app's `CFBundleVersion` (the commit
       count, which must keep increasing), the short version is the tag,
       minimum system 13.0, enclosure URL the versioned zip. Fail the release
       before publishing if signing fails.
-- [ ] Upload the zip and DMGs first and the appcast last. Versioned assets
+- [x] Upload the zip and DMGs first and the appcast last. Versioned assets
       are immutable once published: a rerun reuses them rather than
       `--clobber`ing them, or the live feed's signature and the cask's
       checksum would stop matching. The site's Worker can proxy the appcast
       at `/appcast.xml`.
-- [ ] Start an `SPUStandardUpdaterController` on the main thread at launch
+- [x] Start an `SPUStandardUpdaterController` on the main thread at launch
       and keep a reference to it; **Check for Updates…** menu item wired to
       it and validated by it, disabled while drawing
-- [ ] Leave `SUEnableAutomaticChecks` unset so Sparkle asks permission on
+- [x] Leave `SUEnableAutomaticChecks` unset so Sparkle asks permission on
       second launch; the Settings checkbox binds to the updater's
       `automaticallyChecksForUpdates`, not a pref of our own
-- [ ] Gentle reminders, since a menu bar app's scheduled update alert can
+- [x] Gentle reminders, since a menu bar app's scheduled update alert can
       land behind other windows: badge the status item when an update is
       waiting
-- [ ] The first Sparkle release has to be installed by hand or with
+- [x] The first Sparkle release has to be installed by hand or with
       `brew upgrade`; older builds have no updater to fetch it

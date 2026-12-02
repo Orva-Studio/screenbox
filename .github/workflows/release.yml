@@ -103,23 +103,55 @@ jobs:
             ${{ env.DMG }}
             ${{ env.ZIP }}
 
+      # Versioned assets are immutable once published: the Sparkle feed's
+      # signature and the cask's checksum are of their exact bytes. So a rerun
+      # takes the copies already on the release in place of this run's build,
+      # and everything after this signs and checksums those.
+      - name: Reuse published assets
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || exit 0
+          PUBLISHED=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          for FILE in "$DMG" "$ZIP"; do
+            if grep -qxF "$FILE" <<<"$PUBLISHED"; then
+              echo "reusing the published $FILE"
+              gh release download "$GITHUB_REF_NAME" --pattern "$FILE" --clobber
+            fi
+          done
+
+      # Before anything is published, so a key that can't sign (or doesn't
+      # match the app's SUPublicEDKey) stops the release here.
+      - name: Sparkle feed
+        if: github.ref_type == 'tag'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: ./scripts/make-appcast.sh "$ZIP" "${GITHUB_REF_NAME#v}" appcast.xml
+
       # Signed with Orva Studio's Developer ID and notarized: no security override
       # or quarantine step to open it.
+      #
+      # The zip and DMG first and the feed last, so the feed never points at
+      # an asset that isn't there yet. The feed alone may be replaced: it's
+      # rebuilt from the same published zip.
       - name: Publish release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Re-running a tag build shouldn't fail the job just because the
-          # release already exists — replace the asset instead.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$DMG" "$ZIP" --clobber
+            PUBLISHED=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+            for FILE in "$DMG" "$ZIP"; do
+              grep -qxF "$FILE" <<<"$PUBLISHED" || gh release upload "$GITHUB_REF_NAME" "$FILE"
+            done
           else
             gh release create "$GITHUB_REF_NAME" "$DMG" "$ZIP" \
               --title "$GITHUB_REF_NAME" \
               --notes-file .github/install-notes.md \
               --generate-notes
           fi
+          gh release upload "$GITHUB_REF_NAME" appcast.xml --clobber
 
       # Homebrew installs come from Orva-Studio/homebrew-tap, which pins the
       # version and the zip's checksum. Point it at the release we just made.
@@ -142,6 +174,13 @@ jobs:
             -e "s|^  version \".*\"|  version \"$VERSION\"|" \
             -e "s|^  sha256 \".*\"|  sha256 \"$SHA\"|" \
             "$CASK"
+
+          # Sparkle updates the app itself, so `brew upgrade` should leave it
+          # alone (unless run with --greedy). Added once, with the first
+          # release that has an updater.
+          grep -q '^  auto_updates true$' "$CASK" ||
+            perl -0pi -e 's/^(  depends_on )/  auto_updates true\n$1/m' "$CASK"
+          grep -q '^  auto_updates true$' "$CASK"
 
           cd tap
           git diff --quiet && { echo "Cask already at $VERSION"; exit 0; }
