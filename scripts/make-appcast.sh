@@ -32,7 +32,8 @@ if [ "$SHORT" != "$VERSION" ]; then
   exit 1
 fi
 
-SIGNATURE=$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$SIGN_UPDATE" --ed-key-file - -p "$ZIP")
+# Base64 has no whitespace; a secret pasted with a trailing newline would.
+SIGNATURE=$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | tr -d '[:space:]' | "$SIGN_UPDATE" --ed-key-file - -p "$ZIP")
 LENGTH=$(stat -f %z "$ZIP")
 
 # Check the signature against the public key the app itself carries, so a
