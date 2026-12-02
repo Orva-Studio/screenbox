@@ -6,6 +6,8 @@
 
 <p align="center"><b>Draw on your screen while you record.</b></p>
 
+<p align="center"><a href="https://getscreenbox.com">getscreenbox.com</a></p>
+
 A tiny macOS menu bar app for drawing highlight boxes on screen while recording or presenting.
 
 Press a hotkey, drag a box around whatever you're talking about, and it fades away on its own. No editing pass, no timeline annotations.
@@ -40,8 +42,9 @@ brew install --cask Orva-Studio/tap/screenbox
 
 ### Manually
 
-**1. Install it.** Grab **ScreenBox-x.y.z.dmg** from the
-[latest release](https://github.com/Orva-Studio/screenbox/releases/latest), open
+**1. Install it.** [Download the DMG](https://getscreenbox.com/download) (or grab
+**ScreenBox-x.y.z.dmg** from the
+[latest release](https://github.com/Orva-Studio/screenbox/releases/latest)), open
 it, and drag ScreenBox to Applications. (The `.zip` next to it is the same app,
 for scripted installs.)
 
