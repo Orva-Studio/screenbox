@@ -9,6 +9,12 @@ struct KeyCombo: Equatable, Codable {
     /// How the key itself reads, captured when it was recorded ("B", "F5", "Space").
     var key: String
 
+    /// Carbon knows a shortcut by key code and modifiers only; the label can
+    /// differ for the same chord (recorded under another keyboard layout).
+    static func == (a: KeyCombo, b: KeyCombo) -> Bool {
+        a.keyCode == b.keyCode && a.modifiers == b.modifiers
+    }
+
     /// In the order macOS menus use: ⌃⌥⇧⌘.
     var label: String {
         var s = ""
@@ -140,15 +146,23 @@ final class HotKeys {
     }
 
     /// Registers every action's current combo. A failure is logged rather than
-    /// fatal: one taken combo shouldn't stop the others from working.
+    /// fatal: one taken combo shouldn't stop the others from working. Shared
+    /// rather than exclusive, so a saved shortcut another app also happens to
+    /// use keeps working as it always has.
     func registerAll() {
         for action in GlobalAction.allCases where refs[action] == nil {
-            if let ref = register(prefs.combo(for: action), as: action) {
+            if let ref = register(prefs.combo(for: action), as: action, exclusive: false) {
                 refs[action] = ref
             } else {
                 NSLog("ScreenBox: could not register the \(action) shortcut \(prefs.combo(for: action).label)")
             }
         }
+    }
+
+    /// False when the action's saved combo couldn't be registered, so pressing
+    /// it does nothing.
+    func isRegistered(_ action: GlobalAction) -> Bool {
+        refs[action] != nil
     }
 
     /// Lets every combo through to the app while a shortcut is being recorded,
@@ -161,22 +175,25 @@ final class HotKeys {
     /// Moves `action` to `combo` only if that fully works: the new combo is
     /// registered before the old one is let go, and saved only on success.
     func rebind(_ action: GlobalAction, to combo: KeyCombo) -> RebindError? {
-        if combo == prefs.combo(for: action) { return nil }
+        if combo == prefs.combo(for: action), refs[action] != nil { return nil }
         if let other = GlobalAction.allCases.first(where: { $0 != action && prefs.combo(for: $0) == combo }) {
             return .taken(by: other)
         }
-        guard let ref = register(combo, as: action) else { return .unavailable }
+        // Exclusive, so a combo another app already holds is refused here
+        // instead of both apps reacting to one press.
+        guard let ref = register(combo, as: action, exclusive: true) else { return .unavailable }
         if let old = refs[action] { UnregisterEventHotKey(old) }
         refs[action] = ref
         prefs.setCombo(combo, for: action)
         return nil
     }
 
-    private func register(_ combo: KeyCombo, as action: GlobalAction) -> EventHotKeyRef? {
+    private func register(_ combo: KeyCombo, as action: GlobalAction, exclusive: Bool) -> EventHotKeyRef? {
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(combo.keyCode, combo.modifiers,
                                          EventHotKeyID(signature: HotKeys.signature, id: action.rawValue),
-                                         GetApplicationEventTarget(), 0, &ref)
+                                         GetApplicationEventTarget(),
+                                         exclusive ? OptionBits(kEventHotKeyExclusive) : 0, &ref)
         return status == noErr ? ref : nil
     }
 }

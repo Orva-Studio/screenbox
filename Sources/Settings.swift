@@ -124,9 +124,14 @@ final class SettingsWindow: NSWindow {
             reset.action = #selector(ActionHandler.fire)
             handlers.append(handler)
 
-            syncs.append { [prefs] in
+            syncs.append { [prefs, hotKeys] in
                 recorder.combo = prefs.combo(for: action)
                 reset.isHidden = prefs.combo(for: action) == action.defaultCombo
+                // Say so when a saved shortcut didn't register at launch, or it
+                // just looks like a key that does nothing.
+                if !hotKeys.isRegistered(action), message.stringValue.isEmpty {
+                    message.stringValue = "\(prefs.combo(for: action).label) for “\(action.title)” isn't working: another app is using it. Pick different keys."
+                }
             }
 
             let row = NSStackView(views: [recorder, reset])
@@ -418,7 +423,8 @@ private final class ShortcutRecorder: NSButton {
     }
 
     private func record(_ event: NSEvent) {
-        if Int(event.keyCode) == kVK_Escape, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+        // Only chord keys count: Caps Lock, Fn and the like shouldn't stop Esc cancelling.
+        if Int(event.keyCode) == kVK_Escape, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
             window?.makeFirstResponder(nil)
             return
         }
