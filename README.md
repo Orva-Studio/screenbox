@@ -61,6 +61,17 @@ There's no installer, no background daemon, and no Accessibility permission to
 grant — the app is a menu bar icon and a global hotkey, nothing else. To have it
 start with your Mac, add it to **System Settings → General → Login Items**.
 
+### Updates
+
+ScreenBox updates itself with [Sparkle](https://sparkle-project.org): on its
+second launch it asks whether to check automatically, and **Check for
+Updates…** in the menu bar menu checks now. When an update turns up while
+you're busy elsewhere, a dot on the menu bar icon says so. Because it updates
+itself, `brew upgrade` leaves it alone unless you pass `--greedy`.
+
+Version 1.6.0 and earlier have no updater: install 1.7.0 by hand (or with
+`brew upgrade screenbox`) once, and it updates itself from then on.
+
 To uninstall, quit it from the menu bar and drag `/Applications/ScreenBox.app`
 to the trash; `defaults delete local.screenbox` clears its saved preferences.
 
@@ -71,7 +82,9 @@ to the trash; `defaults delete local.screenbox` clears its saved preferences.
 open build/ScreenBox.app
 ```
 
-Requires the Swift toolchain (Xcode or Command Line Tools). No dependencies.
+Requires the Swift toolchain (Xcode or Command Line Tools). The one
+dependency, Sparkle, is fetched by `build.sh` on the first build (a pinned
+release, checked against its checksum) and cached in `build/`.
 
 To keep a build you made yourself, drag `build/ScreenBox.app` to `/Applications`.
 Local builds are signed ad hoc; set `SIGN_IDENTITY` to a Developer ID to sign
@@ -197,7 +210,13 @@ pushes.
 
 The push triggers `.github/workflows/release.yml`, which builds a universal
 binary on `macos-latest`, packages it as both a drag-to-install `.dmg` and a
-`.zip`, and publishes a GitHub release with both attached.
+`.zip`, and publishes a GitHub release with both attached, then the Sparkle
+feed, `appcast.xml`. `scripts/make-appcast.sh` writes the feed from the
+published zip, signed with the EdDSA key in the `SPARKLE_ED_PRIVATE_KEY`
+secret, and checks the signature against the app's `SUPublicEDKey` before
+anything is published. The key was generated once with Sparkle's
+`generate_keys --account screenbox`; never generate a new one, or installed
+copies will refuse every update signed with it.
 
 To build a disk image by hand:
 

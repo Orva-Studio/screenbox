@@ -11,10 +11,12 @@ import Carbon.HIToolbox
 final class SettingsWindow: NSWindow {
     private let prefs = Prefs.shared
     private let hotKeys: HotKeys
+    private let updater: Updater
     private var syncs: [() -> Void] = []
 
-    init(hotKeys: HotKeys) {
+    init(hotKeys: HotKeys, updater: Updater) {
         self.hotKeys = hotKeys
+        self.updater = updater
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
             styleMask: [.titled, .closable],
@@ -40,6 +42,13 @@ final class SettingsWindow: NSWindow {
     override func resignKey() {
         makeFirstResponder(nil)
         super.resignKey()
+    }
+
+    /// Sparkle's second-launch prompt can change the updates checkbox's
+    /// setting while this window is open, without a `Prefs` change to sync on.
+    override func becomeKey() {
+        super.becomeKey()
+        sync()
     }
 
     /// Brings every control in line with `Prefs`, for changes made elsewhere
@@ -78,6 +87,7 @@ final class SettingsWindow: NSWindow {
             ("Fade speed:", speeds),
             ("Cursor:", checkbox("Keep the normal cursor while drawing", \.keepNormalCursor)),
             ("Toolbar:", checkbox("Show the toolbar while drawing", \.showToolbar)),
+            ("Updates:", updatesCheckbox()),
         ])
     }
 
@@ -199,6 +209,18 @@ final class SettingsWindow: NSWindow {
         box.action = #selector(ActionHandler.fire)
         handlers.append(handler)
         syncs.append { [prefs] in box.state = prefs[keyPath: key] ? .on : .off }
+        return box
+    }
+
+    /// Sparkle's own setting rather than a pref: it also asks on second launch,
+    /// and the two have to agree.
+    private func updatesCheckbox() -> NSButton {
+        let box = NSButton(checkboxWithTitle: "Check for updates automatically", target: nil, action: nil)
+        let handler = ActionHandler { [updater] in updater.automaticallyChecksForUpdates = box.state == .on }
+        box.target = handler
+        box.action = #selector(ActionHandler.fire)
+        handlers.append(handler)
+        syncs.append { [updater] in box.state = updater.automaticallyChecksForUpdates ? .on : .off }
         return box
     }
 
