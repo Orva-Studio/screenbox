@@ -174,8 +174,8 @@ defaults delete local.screenbox
 
 `Sources/Prefs.swift` is the single source of truth. Add a `Key` case, a
 computed property, and a default in `register(defaults:)`. Because every write
-fires `onChange`, the menu re-ticks and the live overlay redraws with no extra
-wiring.
+notifies `Prefs.observe` listeners, the menu re-ticks, the Settings window
+resyncs and the live overlay redraws with no extra wiring.
 
 ## Releases
 
