@@ -46,17 +46,18 @@ lives here. Press ⌃⌥⌘B to draw." Fixes "I opened it and nothing happened".
 A small window opened from **Settings…** (⌘,) in the menu, holding what's in
 the menu today plus the new options below. The menu keeps the quick toggles.
 
-- [ ] Tabs: General (launch at login, fade speed, keep normal cursor),
-      Drawing (colours, thickness, highlighter size, corner radius),
-      Shortcuts (item 5)
-- [ ] Backed by `Prefs.swift`. `Prefs.onChange` is one closure that
+- [x] Tabs: General (fade, fade speed, keep normal cursor, toolbar),
+      Drawing (colour, thickness, highlighter size, corner radius,
+      spotlight size). Launch at login joins General with item 2, and
+      Shortcuts arrives with item 5
+- [x] Backed by `Prefs.swift`. `Prefs.onChange` is one closure that
       `AppDelegate` already owns, so turn it into a list of observers (or
       have `AppDelegate`'s closure also refresh Settings) rather than
       reassigning it. Controls update from prefs without writing back.
-- [ ] No Dock icon, so call `NSApp.activate(ignoringOtherApps: true)` (the
+- [x] No Dock icon, so call `NSApp.activate(ignoringOtherApps: true)` (the
       macOS 13 API that `showShortcuts()` uses; `activate()` is 14+), then
       `makeKeyAndOrderFront`
-- [ ] Disabled in `validateMenuItem` while drawing, like About and Keyboard
+- [x] Disabled in `validateMenuItem` while drawing, like About and Keyboard
       Shortcuts, since the `.screenSaver`-level overlay would cover it
 
 ## 5. Custom global shortcuts

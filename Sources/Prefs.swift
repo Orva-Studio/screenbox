@@ -5,7 +5,7 @@ import Cocoa
 /// Adding a new preference means: add a `Key` case, add a stored property using
 /// the `@Persisted` pattern below, register its default in `registerDefaults`,
 /// and (optionally) expose it in the menu. Nothing else needs to change —
-/// `onChange` fires for every write, so the live overlay picks it up.
+/// observers hear about every write, so the live overlay picks it up.
 final class Prefs {
     static let shared = Prefs()
 
@@ -15,8 +15,18 @@ final class Prefs {
         case keepNormalCursor, spotlight, spotlightRadius
     }
 
-    /// Fired after any preference changes, so the UI and overlay can resync.
-    var onChange: (() -> Void)?
+    /// Called after any preference changes, so the menu, overlay and Settings
+    /// window can resync. A list rather than one closure, so a new listener
+    /// can't silently replace an existing one.
+    private var observers: [() -> Void] = []
+
+    func observe(_ observer: @escaping () -> Void) {
+        observers.append(observer)
+    }
+
+    private func notify() {
+        observers.forEach { $0() }
+    }
 
     private let defaults = UserDefaults.standard
 
@@ -55,7 +65,7 @@ final class Prefs {
     /// can never outlast the process and leave the menu claiming a mode that
     /// isn't running. `beginDrawing` clears it every time as well.
     var passThrough = false {
-        didSet { onChange?() }
+        didSet { notify() }
     }
 
     // MARK: Spotlight
@@ -173,6 +183,6 @@ final class Prefs {
 
     private func write(_ key: Key, _ value: Any) {
         defaults.set(value, forKey: key.rawValue)
-        onChange?()
+        notify()
     }
 }

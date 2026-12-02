@@ -461,6 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var toolbar: ToolbarPanel?
     /// Kept alive between openings — closing the window only orders it out.
     private var shortcutsWindow: ShortcutsWindow?
+    private var settingsWindow: SettingsWindow?
     private var hotKeyRef: EventHotKeyRef?
     private var passThroughHotKeyRef: EventHotKeyRef?
     private var fadeHotKeyRef: EventHotKeyRef?
@@ -473,18 +474,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         setUpStatusItem()
         registerHotKey()
 
-        prefs.onChange = { [weak self] in
+        prefs.observe { [weak self] in
             self?.syncMenuState()
             self?.toolbar?.syncSelection()
             self?.overlay?.settingsChanged()
             self?.applyPassThrough()
             self?.syncToolbarVisibility()
+            self?.settingsWindow?.sync()
         }
 
         // Debug affordance: `ScreenBox --shortcuts` opens the reference window.
         if CommandLine.arguments.contains("--shortcuts") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 self?.showShortcuts()
+            }
+        }
+
+        // Debug affordance: `ScreenBox --settings` opens the Settings window.
+        if CommandLine.arguments.contains("--settings") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                self?.showSettings()
             }
         }
 
@@ -553,6 +562,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         toolbarItem.identifier = .init("toolbar")
         menu.addItem(toolbarItem)
         menu.addItem(.separator())
+
+        let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        settings.identifier = .init("settings")
+        menu.addItem(settings)
 
         let shortcuts = NSMenuItem(title: "Keyboard Shortcuts…", action: #selector(showShortcuts), keyEquivalent: "")
         shortcuts.target = self
@@ -627,7 +641,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // These are ordinary windows, so the draw overlay (.screenSaver) would
         // bury them while taking key focus off the overlay — and under
         // click-through the only way back would be the global hotkey.
-        case "about", "shortcuts":
+        case "about", "shortcuts", "settings":
             return !isDrawing
         default:
             return true
@@ -655,7 +669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func toggleToolbar() {
-        // The panel follows from `onChange` → `syncToolbarVisibility`, so this
+        // The panel follows from the prefs observer → `syncToolbarVisibility`, so this
         // and the `B` key take the same path.
         prefs.showToolbar.toggle()
     }
@@ -684,6 +698,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // Same as the About panel: an accessory app isn't active just because
         // its menu was clicked, so the window would open behind everything.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func showSettings() {
+        let window: SettingsWindow
+        if let existing = settingsWindow {
+            window = existing
+            window.sync()
+        } else {
+            window = SettingsWindow()
+            window.center()
+            settingsWindow = window
+        }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
