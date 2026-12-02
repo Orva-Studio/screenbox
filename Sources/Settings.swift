@@ -140,14 +140,17 @@ final class SettingsWindow: NSWindow {
         syncs.append { popup.selectItem(at: read()) }
     }
 
-    /// A slider with its value beside it. Steps match the keyboard's `[ ]` and
-    /// `− =` steps, so the two never disagree about where a value can land.
+    /// A slider with its value beside it. Dragging steps match the keyboard's
+    /// `[ ]` and `− =` steps.
     private func slider(_ key: ReferenceWritableKeyPath<Prefs, CGFloat>,
                         range: ClosedRange<Double>, step: Double, unit: String) -> NSView {
         let slider = NSSlider(value: range.lowerBound, minValue: range.lowerBound,
                               maxValue: range.upperBound, target: nil, action: nil)
         slider.numberOfTickMarks = Int((range.upperBound - range.lowerBound) / step) + 1
-        slider.allowsTickMarkValuesOnly = true
+        // Not tick-only: the menu's presets (an 18pt highlighter, a 110pt
+        // spotlight) fall between ticks, and the knob has to show them where
+        // they are. Dragging rounds to the step instead.
+        slider.allowsTickMarkValuesOnly = false
         slider.isContinuous = true // the preview follows the knob, not just the release
         slider.tickMarkPosition = .below
         slider.widthAnchor.constraint(equalToConstant: 220).isActive = true
@@ -156,7 +159,10 @@ final class SettingsWindow: NSWindow {
         value.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         value.widthAnchor.constraint(equalToConstant: 48).isActive = true
 
-        let handler = ActionHandler { [prefs] in prefs[keyPath: key] = CGFloat(slider.doubleValue) }
+        let handler = ActionHandler { [prefs] in
+            let stepped = range.lowerBound + ((slider.doubleValue - range.lowerBound) / step).rounded() * step
+            prefs[keyPath: key] = CGFloat(stepped)
+        }
         slider.target = handler
         slider.action = #selector(ActionHandler.fire)
         handlers.append(handler)
