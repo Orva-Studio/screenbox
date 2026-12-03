@@ -17,6 +17,13 @@ Press a hotkey, drag a box around whatever you're talking about, and it fades aw
   <img src="design/screenshots/spotlight.png" width="49%" alt="ScreenBox's spotlight mode dimming everything but one area">
 </p>
 
+<!-- TODO: demo GIF or video. Add design/screenshots/demo.gif (or an MP4 uploaded to a GitHub
+     issue/release so it stays out of the repo), then uncomment:
+<p align="center">
+  <img src="design/screenshots/demo.gif" width="100%" alt="Drawing a box, an arrow and a highlight over a screen recording with ScreenBox">
+</p>
+-->
+
 - **Seven drawing tools** — freehand, arrow, rectangle, ellipse, text, a
   translucent highlighter, and a redaction block, each one key away.
 - **Marks fade on their own** — draw, keep talking, and the ink clears itself;
@@ -245,9 +252,20 @@ builds are.
   global shortcuts can be changed in **Settings → Shortcuts**.
 - Draws over normal windows but not over fullscreen apps.
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to build, run and send a change.
+
 ## Licence
 
 MIT — see [LICENSE](LICENSE).
+
+Made by [Orva Studio](https://orva.studio), also check out
+[Beacon](https://beaconedit.com), the AI video editor for Mac that cuts
+retakes and pauses and captions your recordings. **Edit your recordings with
+Beacon…** in the menu bar menu opens its site in your browser; ScreenBox
+itself makes no request.
 
 ## Fade speed presets
 

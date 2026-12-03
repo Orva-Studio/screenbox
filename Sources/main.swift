@@ -594,6 +594,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(shortcuts)
         menu.addItem(.separator())
 
+        let beacon = NSMenuItem(title: "Edit your recordings with Beacon…", action: #selector(openBeacon), keyEquivalent: "")
+        beacon.target = self
+        beacon.identifier = .init("beacon")
+        menu.addItem(beacon)
+        menu.addItem(.separator())
+
         let about = NSMenuItem(title: "About ScreenBox", action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         about.identifier = .init("about")
@@ -676,7 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // These are ordinary windows, so the draw overlay (.screenSaver) would
         // bury them while taking key focus off the overlay — and under
         // click-through the only way back would be the global hotkey.
-        case "about", "shortcuts", "settings":
+        case "about", "shortcuts", "settings", "beacon":
             return !isDrawing
         case "update":
             return !isDrawing && updater.canCheckForUpdates
@@ -751,6 +757,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Hands the link to the default browser; ScreenBox itself fetches nothing.
+    @objc private func openBeacon() {
+        guard let url = URL(string: "https://beaconedit.com") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func checkForUpdates() {
