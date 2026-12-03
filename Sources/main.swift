@@ -516,12 +516,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
 
-        // Debug affordance: `ScreenBox --draw` opens draw mode immediately.
-        if CommandLine.arguments.contains("--draw") {
+        // Opening the app is asking to draw, so go straight to the toolbar instead
+        // of leaving only a menu bar icon. Not when macOS starts it at login, and
+        // not when a debug flag above is opening a window instead.
+        let opensWindow = ["--shortcuts", "--settings"].contains(where: CommandLine.arguments.contains)
+        if !opensWindow && !launchedAsLoginItem() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                self?.toggleDrawing()
+                self?.startDrawingIfIdle()
             }
         }
+    }
+
+    /// Opening ScreenBox again from Finder, Spotlight or Launchpad while it's
+    /// already running in the menu bar lands here rather than in a second launch.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        startDrawingIfIdle()
+        return false
+    }
+
+    private func startDrawingIfIdle() {
+        if !isDrawing { beginDrawing() }
+    }
+
+    /// Only readable while the launch's "open application" Apple event is being
+    /// handled, so call it from `applicationDidFinishLaunching`, not later.
+    private func launchedAsLoginItem() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == kAEOpenApplication else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     // MARK: Menu bar

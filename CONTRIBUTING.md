@@ -19,8 +19,8 @@ The first build downloads Sparkle (a pinned release, checked against its
 checksum) into `build/`; later builds reuse it. Local builds are signed ad hoc,
 which is all you need to run them.
 
-ScreenBox runs from the menu bar, with no Dock icon or window. Look for the box
-icon and press **⌃⌥⌘B** to draw. To run a fresh build, quit the old copy from
+Opening ScreenBox starts draw mode; `esc` leaves it, and the app stays in the
+menu bar as a box icon, with no Dock icon or window. **⌃⌥⌘B** draws again. To run a fresh build, quit the old copy from
 its menu first, then `open build/ScreenBox.app` again.
 
 To start from default settings: `defaults delete local.screenbox`.
