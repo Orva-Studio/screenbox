@@ -59,10 +59,11 @@ ScreenBox is signed with Orva Studio's Developer ID and notarized by Apple: macO
 asks once whether to open an app from the internet, and there's no security
 setting to override or quarantine flag to clear.
 
-**2. Launch it.** Double-click ScreenBox in Applications. Nothing appears in the
-Dock and no window opens — ScreenBox runs as a menu bar app, so the only sign
-it's running is the box icon up in the menu bar. (It won't show up in ⌘-Tab
-either.) Then press **⌃⌥⌘B** to draw.
+**2. Launch it.** Double-click ScreenBox in Applications (or open it from
+Spotlight). It starts in draw mode, with the toolbar at the top of the screen;
+press `esc` to put it away. After that ScreenBox lives in the menu bar as a box
+icon, with no Dock icon or window (it won't show up in ⌘-Tab either). Press
+**⌃⌥⌘B**, or open the app again, to draw.
 
 There's no installer, no background daemon, and no Accessibility permission to
 grant — the app is a menu bar icon and a global hotkey, nothing else. To have it
@@ -115,7 +116,7 @@ While drawing:
 | `X` | click through — let clicks and scrolling reach the app underneath |
 | `[` `]` | thinner / thicker stroke (highlighter size while it's selected, spotlight size while it's up) |
 | `−` `=` | less / more corner radius |
-| `F` | toggle fade-out on/off (**⌃⌥⌘F** from anywhere) |
+| `F` | toggle fade-out on/off (the toolbar's fade button, or **⌃⌥⌘F** from anywhere) |
 | `⌘Z` | undo last mark |
 | `C` | clear all, stay in draw mode |
 | `esc` | clear and exit draw mode |
@@ -174,6 +175,11 @@ so a recording doesn't give away that an annotation tool is running. Turn off
 **Keyboard Shortcuts** in the menu opens the same table as a window, so the
 reference is one click away without leaving the app. **About ScreenBox** shows
 the version and links back here.
+
+Choosing **Settings…**, **Keyboard Shortcuts…**, **About ScreenBox** or
+**Edit your recordings with Beacon…** while drawing leaves draw mode first,
+since the overlay would otherwise cover the window. Like `esc`, that clears
+every mark on screen, redactions included.
 
 ## Preferences
 

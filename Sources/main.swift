@@ -466,6 +466,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let updater = Updater()
     private var passThroughWasOn = false
     private var isDrawing = false
+    /// The launch's pending start of draw mode. Anything the person does first
+    /// (drawing, leaving draw mode, opening a window) cancels it.
+    private var drawsOnLaunch = false
 
     private let prefs = Prefs.shared
 
@@ -516,12 +519,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
 
-        // Debug affordance: `ScreenBox --draw` opens draw mode immediately.
-        if CommandLine.arguments.contains("--draw") {
+        // Opening the app is asking to draw, so go straight to the toolbar instead
+        // of leaving only a menu bar icon. Not when macOS starts it at login, and
+        // not when a debug flag above is opening a window instead.
+        // Not after Sparkle installs an update and relaunches it, or while
+        // Sparkle's first permission prompt needs to be clickable.
+        let opensWindow = ["--shortcuts", "--settings"].contains(where: CommandLine.arguments.contains)
+        if !opensWindow && !launchedAsLoginItem()
+            && !updater.relaunchedAfterUpdate && !updater.willAskForPermission {
+            drawsOnLaunch = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                self?.toggleDrawing()
+                guard let self, self.drawsOnLaunch else { return }
+                self.startDrawingIfIdle()
             }
         }
+    }
+
+    /// Opening ScreenBox again from Finder, Spotlight or Launchpad while it's
+    /// already running in the menu bar lands here rather than in a second launch.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        startDrawingIfIdle()
+        return false
+    }
+
+    private func startDrawingIfIdle() {
+        if !isDrawing { beginDrawing() }
+    }
+
+    /// Only readable while the launch's "open application" Apple event is being
+    /// handled, so call it from `applicationDidFinishLaunching`, not later.
+    private func launchedAsLoginItem() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == kAEOpenApplication else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     // MARK: Menu bar
@@ -679,11 +709,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch item.identifier?.rawValue {
         case "passThrough":
             return isDrawing
-        // These are ordinary windows, so the draw overlay (.screenSaver) would
-        // bury them while taking key focus off the overlay — and under
-        // click-through the only way back would be the global hotkey.
-        case "about", "shortcuts", "settings", "beacon":
-            return !isDrawing
         case "update":
             return !isDrawing && updater.canCheckForUpdates
         default:
@@ -728,7 +753,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    /// About, Keyboard Shortcuts, Settings and the browser are ordinary windows,
+    /// so the draw overlay (.screenSaver) would bury them while taking key focus
+    /// off the overlay, and under click-through the only way back would be the
+    /// global hotkey. Choosing one from the menu leaves draw mode first instead
+    /// of greying it out.
+    private func leaveDrawModeForWindow() {
+        drawsOnLaunch = false
+        if isDrawing { endDrawing() }
+    }
+
     @objc private func showShortcuts() {
+        leaveDrawModeForWindow()
         // Centre only the first time: reopening should return the window to
         // wherever it was dragged, not yank it back to the middle.
         let window: ShortcutsWindow
@@ -746,6 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func showSettings() {
+        leaveDrawModeForWindow()
         let window: SettingsWindow
         if let existing = settingsWindow {
             window = existing
@@ -761,6 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Hands the link to the default browser; ScreenBox itself fetches nothing.
     @objc private func openBeacon() {
+        leaveDrawModeForWindow()
         guard let url = URL(string: "https://beaconedit.com") else { return }
         NSWorkspace.shared.open(url)
     }
@@ -775,6 +813,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A menu bar app has nowhere else to put attribution — there's no main
     /// window and no app menu — so this is it.
     @objc private func showAbout() {
+        leaveDrawModeForWindow()
         let link = "https://getscreenbox.com"
         var attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -835,6 +874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func beginDrawing() {
+        drawsOnLaunch = false
         prefs.passThrough = false // never open a session that can't be clicked
 
         let mouse = NSEvent.mouseLocation
@@ -895,6 +935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func endDrawing() {
+        drawsOnLaunch = false
         // Before clearing the flag, so applyPassThrough doesn't yank focus back
         // to an overlay we're in the middle of tearing down.
         isDrawing = false
