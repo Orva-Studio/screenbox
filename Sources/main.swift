@@ -470,11 +470,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The launch's pending start of draw mode. Anything the person does first
     /// (drawing, leaving draw mode, opening a window) cancels it.
     private var drawsOnLaunch = false
+    /// Set while this copy opens an older running copy and waits to quit.
+    private var isHandingOver = false
 
     private let prefs = Prefs.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if handOverToRunningCopy() { return }
+        // Read now: the launch's Apple event is gone once this method returns.
+        let loginLaunch = launchedAsLoginItem()
+        guard let survivor = olderRunningCopy() else {
+            finishLaunching(loginLaunch: loginLaunch)
+            return
+        }
+        isHandingOver = true
+        handOver(to: survivor) { [weak self] handedOver in
+            if handedOver {
+                NSApp.terminate(nil)
+            } else {
+                self?.isHandingOver = false
+                self?.finishLaunching(loginLaunch: loginLaunch)
+            }
+        }
+    }
+
+    private func finishLaunching(loginLaunch: Bool) {
         setUpStatusItem()
         hotKeys.onPress = { [weak self] action in
             switch action {
@@ -527,7 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Not after Sparkle installs an update and relaunches it, or while
         // Sparkle's first permission prompt needs to be clickable.
         let opensWindow = ["--shortcuts", "--settings"].contains(where: CommandLine.arguments.contains)
-        if !opensWindow && !launchedAsLoginItem()
+        if !opensWindow && !loginLaunch
             && !updater.relaunchedAfterUpdate && !updater.willAskForPermission {
             drawsOnLaunch = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -540,25 +559,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Opening ScreenBox again from Finder, Spotlight or Launchpad while it's
     /// already running in the menu bar lands here rather than in a second launch.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // A copy on its way out has no status item, hotkeys or observers.
+        guard !isHandingOver else { return false }
         startDrawingIfIdle()
         return false
     }
 
     /// Two copies (say an old one in Downloads and one in Applications) would
-    /// both answer ⌃⌥⌘B and stack two toolbars. If one is already running,
-    /// open that one instead, which starts drawing there, and quit this one.
-    private func handOverToRunningCopy() -> Bool {
-        guard let id = Bundle.main.bundleIdentifier,
-              let other = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-                .first(where: { $0 != NSRunningApplication.current }) else { return false }
-        if let url = other.bundleURL {
-            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in
-                DispatchQueue.main.async { NSApp.terminate(nil) }
-            }
-        } else {
-            NSApp.terminate(nil)
+    /// both answer ⌃⌥⌘B and stack two toolbars. The oldest copy keeps running;
+    /// a younger one opens it instead, which starts drawing there, and quits.
+    /// Picking by age means two copies launched together can't both give way.
+    private func olderRunningCopy() -> NSRunningApplication? {
+        guard let id = Bundle.main.bundleIdentifier else { return nil }
+        let me = NSRunningApplication.current
+        func age(_ app: NSRunningApplication) -> (Date, pid_t) {
+            (app.launchDate ?? .distantPast, app.processIdentifier)
         }
-        return true
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            .filter { $0 != me && !$0.isTerminated && age($0) < age(me) }
+            .min { age($0) < age($1) }
+    }
+
+    /// Reports success only once macOS has handed the open to a running copy,
+    /// so a failed handover (that copy quitting, its bundle moved) leaves this
+    /// one to launch normally rather than leaving no ScreenBox at all.
+    private func handOver(to survivor: NSRunningApplication, then done: @escaping (Bool) -> Void) {
+        guard let url = survivor.bundleURL else { return done(false) }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.allowsRunningApplicationSubstitution = false
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
+            let handedOver = error == nil && app.map { $0 != NSRunningApplication.current && !$0.isTerminated } == true
+            DispatchQueue.main.async { done(handedOver) }
+        }
     }
 
     private func startDrawingIfIdle() {
