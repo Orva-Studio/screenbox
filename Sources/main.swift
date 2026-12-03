@@ -463,7 +463,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var shortcutsWindow: ShortcutsWindow?
     private var settingsWindow: SettingsWindow?
     private let hotKeys = HotKeys()
-    private let updater = Updater()
+    /// Lazy so a duplicate copy that quits on launch never starts Sparkle.
+    private lazy var updater = Updater()
     private var passThroughWasOn = false
     private var isDrawing = false
     /// The launch's pending start of draw mode. Anything the person does first
@@ -473,6 +474,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let prefs = Prefs.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if handOverToRunningCopy() { return }
         setUpStatusItem()
         hotKeys.onPress = { [weak self] action in
             switch action {
@@ -540,6 +542,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         startDrawingIfIdle()
         return false
+    }
+
+    /// Two copies (say an old one in Downloads and one in Applications) would
+    /// both answer ⌃⌥⌘B and stack two toolbars. If one is already running,
+    /// open that one instead, which starts drawing there, and quit this one.
+    private func handOverToRunningCopy() -> Bool {
+        guard let id = Bundle.main.bundleIdentifier,
+              let other = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .first(where: { $0 != NSRunningApplication.current }) else { return false }
+        if let url = other.bundleURL {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+        } else {
+            NSApp.terminate(nil)
+        }
+        return true
     }
 
     private func startDrawingIfIdle() {
