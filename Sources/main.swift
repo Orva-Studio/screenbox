@@ -679,11 +679,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch item.identifier?.rawValue {
         case "passThrough":
             return isDrawing
-        // These are ordinary windows, so the draw overlay (.screenSaver) would
-        // bury them while taking key focus off the overlay — and under
-        // click-through the only way back would be the global hotkey.
-        case "about", "shortcuts", "settings", "beacon":
-            return !isDrawing
         case "update":
             return !isDrawing && updater.canCheckForUpdates
         default:
@@ -728,7 +723,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    /// About, Keyboard Shortcuts, Settings and the browser are ordinary windows,
+    /// so the draw overlay (.screenSaver) would bury them while taking key focus
+    /// off the overlay, and under click-through the only way back would be the
+    /// global hotkey. Choosing one from the menu leaves draw mode first instead
+    /// of greying it out.
+    private func leaveDrawModeForWindow() {
+        if isDrawing { endDrawing() }
+    }
+
     @objc private func showShortcuts() {
+        leaveDrawModeForWindow()
         // Centre only the first time: reopening should return the window to
         // wherever it was dragged, not yank it back to the middle.
         let window: ShortcutsWindow
@@ -746,6 +751,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func showSettings() {
+        leaveDrawModeForWindow()
         let window: SettingsWindow
         if let existing = settingsWindow {
             window = existing
@@ -761,6 +767,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Hands the link to the default browser; ScreenBox itself fetches nothing.
     @objc private func openBeacon() {
+        leaveDrawModeForWindow()
         guard let url = URL(string: "https://beaconedit.com") else { return }
         NSWorkspace.shared.open(url)
     }
@@ -775,6 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A menu bar app has nowhere else to put attribution — there's no main
     /// window and no app menu — so this is it.
     @objc private func showAbout() {
+        leaveDrawModeForWindow()
         let link = "https://getscreenbox.com"
         var attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)

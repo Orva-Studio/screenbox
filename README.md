@@ -115,7 +115,7 @@ While drawing:
 | `X` | click through — let clicks and scrolling reach the app underneath |
 | `[` `]` | thinner / thicker stroke (highlighter size while it's selected, spotlight size while it's up) |
 | `−` `=` | less / more corner radius |
-| `F` | toggle fade-out on/off (**⌃⌥⌘F** from anywhere) |
+| `F` | toggle fade-out on/off (the toolbar's fade button, or **⌃⌥⌘F** from anywhere) |
 | `⌘Z` | undo last mark |
 | `C` | clear all, stay in draw mode |
 | `esc` | clear and exit draw mode |

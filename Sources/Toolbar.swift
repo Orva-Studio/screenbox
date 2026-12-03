@@ -37,13 +37,18 @@ final class ToolButton: NSView {
     var isSelected = false { didSet { needsDisplay = true; tint() } }
     var onClick: (() -> Void)?
 
-    init(symbolName: String, tooltip: String) {
+    convenience init(symbolName: String, tooltip: String) {
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        self.init(image: NSImage(systemSymbolName: symbolName, accessibilityDescription: tooltip)?
+            .withSymbolConfiguration(config), tooltip: tooltip)
+    }
+
+    /// `image` should be a template, so it takes the same white/black tint as the symbols.
+    init(image: NSImage?, tooltip: String) {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
         toolTip = tooltip
 
-        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        imageView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: tooltip)?
-            .withSymbolConfiguration(config)
+        imageView.image = image
         imageView.frame = bounds.insetBy(dx: 6, dy: 6)
         imageView.imageScaling = .scaleProportionallyUpOrDown
         addSubview(imageView)
@@ -64,6 +69,31 @@ final class ToolButton: NSView {
 
     override func mouseDown(with event: NSEvent) { onClick?() }
 }
+
+/// Dashes trailing into an arrowhead: the website's fade icon. SF Symbols has no
+/// dotted arrow, so it's drawn here on the same 20-unit grid as the site's SVG.
+private let fadeIcon: NSImage = {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
+        let scale = rect.width / 20
+        let path = NSBezierPath()
+        for (x, length) in [(4.0, 2.0), (8.0, 2.0), (12.0, 4.0)] {
+            path.move(to: NSPoint(x: x * scale, y: 10 * scale))
+            path.line(to: NSPoint(x: (x + length) * scale, y: 10 * scale))
+        }
+        path.move(to: NSPoint(x: 14 * scale, y: 7 * scale))
+        path.line(to: NSPoint(x: 17 * scale, y: 10 * scale))
+        path.line(to: NSPoint(x: 14 * scale, y: 13 * scale))
+        path.lineWidth = 1.8 * scale
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        NSColor.black.setStroke()
+        path.stroke()
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Fade out"
+    return image
+}()
 
 // MARK: - Toolbar background
 
@@ -121,6 +151,7 @@ final class ToolbarPanel: NSPanel {
     private var dots: [ColorDot] = []
     private var toolButtons: [(Tool, ToolButton)] = []
     private var spotlightButton: ToolButton?
+    private var fadeButton: ToolButton?
     private var passThroughButton: ToolButton?
     private var background: ToolbarBackground?
     /// Whether the last `build()` laid out the clear button, so `syncSelection`
@@ -199,6 +230,11 @@ final class ToolbarPanel: NSPanel {
         spotlightButton = spotlight
         place(spotlight, width: 30)
 
+        let fade = ToolButton(image: fadeIcon, tooltip: "Fade out  (F or ⌃⌥⌘F)")
+        fade.onClick = { [weak self] in self?.prefs.autoFade.toggle() }
+        fadeButton = fade
+        place(fade, width: 30)
+
         // The toolbar is a separate window, so it keeps taking clicks even while
         // the overlay is passing them through — this is the way back.
         let passThrough = ToolButton(symbolName: "cursorarrow.click.2", tooltip: "Click through  (X or ⌃⌥⌘X)")
@@ -243,6 +279,7 @@ final class ToolbarPanel: NSPanel {
             dots.removeAll()
             toolButtons.removeAll()
             spotlightButton = nil
+            fadeButton = nil
             passThroughButton = nil
             background = nil
             build() // ends in syncSelection() itself, with showsClear now correct
@@ -256,6 +293,7 @@ final class ToolbarPanel: NSPanel {
             button.isSelected = (tool == prefs.tool)
         }
         spotlightButton?.isSelected = prefs.spotlight
+        fadeButton?.isSelected = prefs.autoFade
         passThroughButton?.isSelected = prefs.passThrough
         background?.dimmed = prefs.passThrough
     }
