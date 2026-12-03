@@ -466,6 +466,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let updater = Updater()
     private var passThroughWasOn = false
     private var isDrawing = false
+    /// The launch's pending start of draw mode. Anything the person does first
+    /// (drawing, leaving draw mode, opening a window) cancels it.
+    private var drawsOnLaunch = false
 
     private let prefs = Prefs.shared
 
@@ -519,10 +522,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Opening the app is asking to draw, so go straight to the toolbar instead
         // of leaving only a menu bar icon. Not when macOS starts it at login, and
         // not when a debug flag above is opening a window instead.
+        // Not after Sparkle installs an update and relaunches it, or while
+        // Sparkle's first permission prompt needs to be clickable.
         let opensWindow = ["--shortcuts", "--settings"].contains(where: CommandLine.arguments.contains)
-        if !opensWindow && !launchedAsLoginItem() {
+        if !opensWindow && !launchedAsLoginItem()
+            && !updater.relaunchedAfterUpdate && !updater.willAskForPermission {
+            drawsOnLaunch = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                self?.startDrawingIfIdle()
+                guard let self, self.drawsOnLaunch else { return }
+                self.startDrawingIfIdle()
             }
         }
     }
@@ -751,6 +759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// global hotkey. Choosing one from the menu leaves draw mode first instead
     /// of greying it out.
     private func leaveDrawModeForWindow() {
+        drawsOnLaunch = false
         if isDrawing { endDrawing() }
     }
 
@@ -865,6 +874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func beginDrawing() {
+        drawsOnLaunch = false
         prefs.passThrough = false // never open a session that can't be clicked
 
         let mouse = NSEvent.mouseLocation
@@ -925,6 +935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func endDrawing() {
+        drawsOnLaunch = false
         // Before clearing the flag, so applyPassThrough doesn't yank focus back
         // to an overlay we're in the middle of tearing down.
         isDrawing = false

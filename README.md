@@ -176,6 +176,11 @@ so a recording doesn't give away that an annotation tool is running. Turn off
 reference is one click away without leaving the app. **About ScreenBox** shows
 the version and links back here.
 
+Choosing **Settings…**, **Keyboard Shortcuts…**, **About ScreenBox** or
+**Edit your recordings with Beacon…** while drawing leaves draw mode first,
+since the overlay would otherwise cover the window. Like `esc`, that clears
+every mark on screen, redactions included.
+
 ## Preferences
 
 Colour, thickness, corner radius, fade speed, and fade on/off all live in the
